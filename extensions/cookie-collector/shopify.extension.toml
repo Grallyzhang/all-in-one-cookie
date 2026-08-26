@@ -1,0 +1,18 @@
+# Learn more about configuring extensions at https://shopify.dev/docs/apps/build/app-extensions/configure
+
+api_version = "2026-10"
+
+[[extensions]]
+type = "web_pixel_extension"
+handle = "cookie-collector"
+uid = "879064ce-b37b-e47e-23de-d3712a4bd53162dd6722"
+name = "Cookie Collector"
+runtime_context = "strict"
+
+[extensions.settings]
+type = "object"
+
+[extensions.settings.fields.endpoint]
+name = "Collect Endpoint"
+description = "The app endpoint that receives events, e.g. https://your-app.example.com/api/collect"
+type = "single_line_text_field"
