@@ -15,7 +15,8 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
 
-const COLLECT_ENDPOINT = "https://allinonecookie.zeabur.app/api/collect";
+const DEFAULT_PIXEL_ENDPOINT =
+  "https://allinonecookie.zeabur.app/api/collect";
 
 // 查询当前店铺的 WebPixel 记录（app pixel 是否已"连接"到本店）
 async function queryPixelStatus(admin: { graphql: Function }) {
@@ -31,10 +32,14 @@ async function queryPixelStatus(admin: { graphql: Function }) {
     const json = await resp.json();
     const wp = json?.data?.webPixel;
     return wp
-      ? { status: "connected" as const, id: wp.id as string }
-      : { status: "disconnected" as const, id: null };
+      ? {
+          status: "connected" as const,
+          id: wp.id as string,
+          endpoint: (wp.settings as { endpoint?: string })?.endpoint ?? null,
+        }
+      : { status: "disconnected" as const, id: null, endpoint: null };
   } catch (e) {
-    return { status: `error: ${String(e)}` as const, id: null };
+    return { status: `error: ${String(e)}` as const, id: null, endpoint: null };
   }
 }
 
@@ -111,8 +116,43 @@ const tdStyle = { padding: "6px 10px", verticalAlign: "top" as const };
 const mono = { fontFamily: "monospace", fontSize: "12px" };
 
 // 一键激活：在当前店铺创建 WebPixel 记录（Disconnected → Connected）
+// 或更新已连接记录的 endpoint 为当前访问域名（dev 切 tunnel / 生产切正式域名）
 export const action = async ({ request }: ActionFunctionArgs) => {
   const { admin } = await authenticate.admin(request);
+  const formData = await request.formData();
+  const intent = formData.get("intent");
+
+  // 以当前访问域名推导收集端点：dev tunnel 打开即 tunnel 地址，生产打开即正式地址
+  const origin = new URL(request.url).origin;
+  const endpoint = `${origin}/api/collect`;
+
+  if (intent === "setEndpoint") {
+    const id = String(formData.get("id") ?? "");
+    const resp = await admin.graphql(
+      `#graphql
+        mutation WebPixelUpdate($id: ID!, $settings: JSON!) {
+          webPixelUpdate(id: $id, webPixel: { settings: $settings }) {
+            userErrors {
+              field
+              message
+            }
+            webPixel {
+              id
+              settings
+            }
+          }
+        }`,
+      { variables: { id, settings: { endpoint } } },
+    );
+    const json = await resp.json();
+    const result = json?.data?.webPixelUpdate;
+    return {
+      ok: Boolean(result?.webPixel),
+      userErrors: result?.userErrors ?? [],
+      webPixel: result?.webPixel ?? null,
+      endpoint,
+    };
+  }
 
   const resp = await admin.graphql(
     `#graphql
@@ -131,7 +171,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     {
       variables: {
         // settings 字段名需与 shopify.extension.toml 中 fields.endpoint 一致
-        settings: { endpoint: COLLECT_ENDPOINT },
+        settings: { endpoint },
       },
     },
   );
@@ -216,6 +256,27 @@ export default function ProbePage() {
               ? "未连接（Disconnected）——这是前台没有数据的原因"
               : pixel.status}
         </s-paragraph>
+        {pixel.status === "connected" && (
+          <s-paragraph>
+            当前收集端点：{pixel.endpoint ?? "（未设置，pixel 代码内置默认）"}
+            <br />
+            本页域名推导端点：
+            {`${typeof window !== "undefined" ? window.location.origin : ""}/api/collect`}
+            <br />
+            内置默认端点：{DEFAULT_PIXEL_ENDPOINT}
+          </s-paragraph>
+        )}
+        {pixel.status === "connected" && (
+          <activateFetcher.Form method="post">
+            <input type="hidden" name="intent" value="setEndpoint" />
+            <input type="hidden" name="id" value={pixel.id ?? ""} />
+            <button type="submit" disabled={activating}>
+              {activating
+                ? "切换中…"
+                : "将收集端点切换为本页域名（dev/生产一键切换）"}
+            </button>
+          </activateFetcher.Form>
+        )}
         {pixel.status !== "connected" && (
           <activateFetcher.Form method="post">
             <button type="submit" disabled={activating}>
