@@ -9,8 +9,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
   const shop = session.shop;
 
+  // 探测阶段不按 shop 过滤：像素事件的 shop 字段是店铺自定义域名（如 www.mooncool.com），
+  // 与 session.shop（xxx.myshopify.com）不一致，过滤会误杀像素数据
   const events = await prisma.rawEvent.findMany({
-    where: { OR: [{ shop }, { shop: null }] },
     orderBy: { receivedAt: "desc" },
     take: 200,
   });
@@ -143,6 +144,7 @@ export default function ProbePage() {
             <tr style={{ borderBottom: "1px solid #ccc" }}>
               <th style={thStyle}>接收时间</th>
               <th style={thStyle}>事件</th>
+              <th style={thStyle}>shop</th>
               <th style={thStyle}>vid</th>
               <th style={thStyle}>页面</th>
               <th style={thStyle}>详情</th>
@@ -155,6 +157,7 @@ export default function ProbePage() {
                   {new Date(e.receivedAt).toLocaleString()}
                 </td>
                 <td style={tdStyle}>{e.eventName}</td>
+                <td style={tdStyle}>{e.shop ?? "-"}</td>
                 <td style={{ ...tdStyle, ...mono }} title={e.vid ?? ""}>
                   {shortId(e.vid)}
                 </td>
@@ -191,7 +194,7 @@ export default function ProbePage() {
             ))}
             {events.length === 0 && (
               <tr>
-                <td style={tdStyle} colSpan={5}>
+                <td style={tdStyle} colSpan={6}>
                   暂无事件。请先在店铺前台触发浏览/加购/结账动作。
                 </td>
               </tr>

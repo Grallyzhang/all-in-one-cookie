@@ -5,6 +5,9 @@ import { register } from "@shopify/web-pixels-extension";
 const VID_COOKIE = "_ac_vid"; // 我们自种的 visitor ID
 const VID_MAX_AGE = 60 * 60 * 24 * 400; // 400 天（浏览器 cookie 最大寿命上限）
 
+// 新版 admin 不向商户暴露 app pixel settings 表单，endpoint 内置；settings.endpoint 仅作覆盖兜底
+const DEFAULT_ENDPOINT = "https://allinonecookie.zeabur.app/api/collect";
+
 // 需要冗余读取的第三方身份标识
 const ID_COOKIES = ["_shopify_y", "_shopify_s", "_fbp", "_fbc", "_ga"];
 
@@ -76,12 +79,7 @@ function getTimezone() {
 // ---- 主注册 ----
 
 register(({ analytics, browser, settings }) => {
-  const endpoint = settings.endpoint;
-
-  if (!endpoint) {
-    // 未配置上报地址时不做任何事
-    return;
-  }
+  const endpoint = (settings && settings.endpoint) || DEFAULT_ENDPOINT;
 
   async function ensureVid() {
     let vid = null;

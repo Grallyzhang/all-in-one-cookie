@@ -2,6 +2,13 @@ import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 
 import prisma from "../db.server";
 
+// 结构化探测日志：Zeabur 等平台从容器 stdout 采集，过滤 [collect] 即可看
+function probe(step: string, data: Record<string, unknown>) {
+  console.log(
+    JSON.stringify({ tag: "[collect]", step, ts: new Date().toISOString(), ...data }),
+  );
+}
+
 // 公开采集端点：来自店铺域的 beacon，需要宽松 CORS
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -26,6 +33,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   try {
     body = await request.json();
   } catch {
+    probe("bad_json", { ua: request.headers.get("user-agent") });
     return Response.json(
       { ok: false, error: "invalid json" },
       { status: 400, headers: CORS_HEADERS },
@@ -33,6 +41,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   }
 
   if (!body || typeof body.eventName !== "string" || !body.eventName) {
+    probe("rejected", { reason: "eventName required", shop: body?.shop });
     return Response.json(
       { ok: false, error: "eventName required" },
       { status: 400, headers: CORS_HEADERS },
@@ -65,11 +74,19 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       },
     });
   } catch (error) {
+    probe("db_error", { eventName: body.eventName, shop: body.shop, error: String(error) });
     return Response.json(
       { ok: false, error: "db error" },
       { status: 500, headers: CORS_HEADERS },
     );
   }
+
+  probe("stored", {
+    eventName: body.eventName,
+    shop: body.shop ?? null,
+    vid: typeof body.vid === "string" ? body.vid : null,
+    pageUrl: page.url ?? null,
+  });
 
   return Response.json({ ok: true }, { headers: CORS_HEADERS });
 };
