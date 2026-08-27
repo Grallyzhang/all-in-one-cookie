@@ -5,14 +5,14 @@ EXPOSE 3000
 
 WORKDIR /app
 
-ENV NODE_ENV=production
-
-COPY package.json package-lock.json* ./
-
-RUN npm ci --omit=dev && npm cache clean --force
+RUN npm install -g pnpm@11.9.0
 
 COPY . .
 
-RUN npm run build
+RUN pnpm install --frozen-lockfile
 
-CMD ["npm", "run", "docker-start"]
+RUN pnpm run build
+
+ENV NODE_ENV=production
+
+CMD ["pnpm", "run", "docker-start"]
