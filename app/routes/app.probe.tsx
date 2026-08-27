@@ -1,14 +1,48 @@
-import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
+import type {
+  ActionFunctionArgs,
+  HeadersFunction,
+  LoaderFunctionArgs,
+} from "react-router";
 import { useState } from "react";
-import { useLoaderData, useRouteError, useRevalidator } from "react-router";
+import {
+  useFetcher,
+  useLoaderData,
+  useRouteError,
+  useRevalidator,
+} from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
 
+const COLLECT_ENDPOINT = "https://allinonecookie.zeabur.app/api/collect";
+
+// 查询当前店铺的 WebPixel 记录（app pixel 是否已"连接"到本店）
+async function queryPixelStatus(admin: { graphql: Function }) {
+  try {
+    const resp = await admin.graphql(`#graphql
+      query {
+        webPixel {
+          id
+          settings
+        }
+      }
+    `);
+    const json = await resp.json();
+    const wp = json?.data?.webPixel;
+    return wp
+      ? { status: "connected" as const, id: wp.id as string }
+      : { status: "disconnected" as const, id: null };
+  } catch (e) {
+    return { status: `error: ${String(e)}` as const, id: null };
+  }
+}
+
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  const { session } = await authenticate.admin(request);
+  const { session, admin } = await authenticate.admin(request);
   const shop = session.shop;
+
+  const pixel = await queryPixelStatus(admin);
 
   // 探测阶段不按 shop 过滤：像素事件的 shop 字段是店铺自定义域名（如 www.mooncool.com），
   // 与 session.shop（xxx.myshopify.com）不一致，过滤会误杀像素数据
@@ -49,6 +83,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 
   return {
     shop,
+    pixel,
     totalEvents: await prisma.rawEvent.count(),
     events: events.map((e) => ({ ...e, payload: e.payload })),
     visitors: vidGroups
@@ -75,18 +110,57 @@ const thStyle = { textAlign: "left" as const, padding: "6px 10px" };
 const tdStyle = { padding: "6px 10px", verticalAlign: "top" as const };
 const mono = { fontFamily: "monospace", fontSize: "12px" };
 
+// 一键激活：在当前店铺创建 WebPixel 记录（Disconnected → Connected）
+export const action = async ({ request }: ActionFunctionArgs) => {
+  const { admin } = await authenticate.admin(request);
+
+  const resp = await admin.graphql(
+    `#graphql
+      mutation WebPixelCreate($settings: JSONString!) {
+        webPixelCreate(webPixel: { settings: $settings }) {
+          userErrors {
+            field
+            message
+          }
+          webPixel {
+            id
+            settings
+          }
+        }
+      }`,
+    {
+      variables: {
+        // settings 字段名需与 shopify.extension.toml 中 fields.endpoint 一致
+        settings: JSON.stringify({ endpoint: COLLECT_ENDPOINT }),
+      },
+    },
+  );
+  const json = await resp.json();
+  const result = json?.data?.webPixelCreate;
+  return {
+    ok: Boolean(result?.webPixel),
+    userErrors: result?.userErrors ?? [],
+    webPixel: result?.webPixel ?? null,
+    raw: json,
+  };
+};
+
 function shortId(id: string | null) {
   if (!id) return "-";
   return id.length > 13 ? `${id.slice(0, 8)}…${id.slice(-4)}` : id;
 }
 
 export default function ProbePage() {
-  const { shop, totalEvents, events, visitors, eventNameCounts } =
+  const { shop, pixel, totalEvents, events, visitors, eventNameCounts } =
     useLoaderData<typeof loader>();
   const revalidator = useRevalidator();
+  const activateFetcher = useFetcher<typeof action>();
   const [testState, setTestState] = useState<"idle" | "sending" | "done">(
     "idle",
   );
+
+  const activateResult = activateFetcher.data;
+  const activating = activateFetcher.state !== "idle";
 
   // 服务器自测：直接写一条 _server_test，验证 接收→入库→展示 链路
   async function sendTestEvent() {
@@ -131,6 +205,36 @@ export default function ProbePage() {
               ? "已发送，列表已刷新"
               : "发送测试事件 (_server_test)"}
         </button>
+      </s-section>
+
+      <s-section heading="Pixel 连接状态">
+        <s-paragraph>
+          当前店铺 WebPixel 记录：
+          {pixel.status === "connected"
+            ? `已连接 (${pixel.id})`
+            : pixel.status === "disconnected"
+              ? "未连接（Disconnected）——这是前台没有数据的原因"
+              : pixel.status}
+        </s-paragraph>
+        {pixel.status !== "connected" && (
+          <activateFetcher.Form method="post">
+            <button type="submit" disabled={activating}>
+              {activating ? "激活中…" : "激活 Pixel（webPixelCreate）"}
+            </button>
+          </activateFetcher.Form>
+        )}
+        {activateResult && (
+          <s-paragraph>
+            {activateResult.ok
+              ? `激活成功：${activateResult.webPixel?.id}`
+              : `激活失败：${JSON.stringify(activateResult.userErrors)}`}
+          </s-paragraph>
+        )}
+        {activateResult?.ok && (
+          <s-paragraph>
+            刷新本页确认状态变为「已连接」，然后去前台浏览触发心跳。
+          </s-paragraph>
+        )}
       </s-section>
 
       <s-section heading="Visitor 轨迹（按 _ac_vid 聚合）">
