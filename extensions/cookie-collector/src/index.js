@@ -9,7 +9,7 @@ const VID_MAX_AGE = 60 * 60 * 24 * 400; // 400 天（浏览器 cookie 最大寿�
 const DEFAULT_ENDPOINT = "https://allinonecookie.zeabur.app/api/collect";
 
 // 每次发布递增：探测页 _pixel_loaded 心跳可据此确认店铺端运行的版本
-const PIXEL_VERSION = "2026-08-28.1";
+const PIXEL_VERSION = "2026-08-28.2";
 
 const LOG_TAG = "[cookie-collector]";
 
@@ -101,35 +101,31 @@ register(({ analytics, browser, settings, init }) => {
     }
   }
 
-  // 统一上报通道：browser.sendBeacon 优先，全局 fetch 兜底；全程 console 可观测
+  // 统一上报通道：fetch 为主（沙箱 beacon 跨域静默丢弃，实测不可用），beacon 仅兜底
   async function sendPayload(body) {
     try {
-      if (browser && typeof browser.sendBeacon === "function") {
-        const ok = await browser.sendBeacon(endpoint, body);
-        if (ok) {
-          console.log(LOG_TAG, "beacon ok");
-          return true;
-        }
-        console.warn(LOG_TAG, "beacon returned false, fallback to fetch");
-      } else {
-        console.warn(LOG_TAG, "browser.sendBeacon unavailable");
-      }
-    } catch (e) {
-      console.warn(LOG_TAG, "beacon error", String(e));
-    }
-    try {
       if (typeof fetch === "function") {
-        await fetch(endpoint, {
+        const resp = await fetch(endpoint, {
           method: "POST",
           headers: { "Content-Type": "text/plain" },
           body,
         });
-        console.log(LOG_TAG, "fetch ok");
+        console.log(LOG_TAG, "fetch ok", resp.status);
         return true;
       }
-      console.error(LOG_TAG, "no fetch in sandbox");
+      console.warn(LOG_TAG, "no fetch in sandbox, fallback to beacon");
     } catch (e) {
-      console.error(LOG_TAG, "fetch error", String(e));
+      console.warn(LOG_TAG, "fetch error", String(e), "fallback to beacon");
+    }
+    try {
+      if (browser && typeof browser.sendBeacon === "function") {
+        const ok = await browser.sendBeacon(endpoint, body);
+        console.log(LOG_TAG, "beacon result", ok);
+        return ok;
+      }
+      console.error(LOG_TAG, "no beacon in sandbox");
+    } catch (e) {
+      console.error(LOG_TAG, "beacon error", String(e));
     }
     return false;
   }
