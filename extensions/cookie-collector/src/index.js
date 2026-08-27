@@ -8,6 +8,9 @@ const VID_MAX_AGE = 60 * 60 * 24 * 400; // 400 天（浏览器 cookie 最大寿�
 // 新版 admin 不向商户暴露 app pixel settings 表单，endpoint 内置；settings.endpoint 仅作覆盖兜底
 const DEFAULT_ENDPOINT = "https://allinonecookie.zeabur.app/api/collect";
 
+// 每次发布递增：探测页 _pixel_loaded 心跳可据此确认店铺端运行的版本
+const PIXEL_VERSION = "2026-08-27.1";
+
 // 需要冗余读取的第三方身份标识
 const ID_COOKIES = ["_shopify_y", "_shopify_s", "_fbp", "_fbc", "_ga"];
 
@@ -78,8 +81,39 @@ function getTimezone() {
 
 // ---- 主注册 ----
 
-register(({ analytics, browser, settings }) => {
+register(({ analytics, browser, settings, init }) => {
   const endpoint = (settings && settings.endpoint) || DEFAULT_ENDPOINT;
+
+  function currentHost() {
+    try {
+      return init?.context?.window?.location?.hostname || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  // 调试专用上报：心跳/错误直接进探测页，无需 F12 与服务器日志
+  function reportDebug(eventName, extra) {
+    try {
+      browser.sendBeacon(
+        endpoint,
+        JSON.stringify({
+          schemaVersion: 1,
+          pixelVersion: PIXEL_VERSION,
+          eventName,
+          eventTimestamp: new Date().toISOString(),
+          shop: currentHost(),
+          page: { url: init?.context?.window?.location?.href || null },
+          ...(extra || {}),
+        }),
+      );
+    } catch (e) {
+      // 调试上报失败只能静默
+    }
+  }
+
+  // pixel 加载心跳：探测页看到它 = 店铺端正在运行此版本
+  reportDebug("_pixel_loaded", { data: { endpointHost: new URL(endpoint).host } });
 
   async function ensureVid() {
     let vid = null;
@@ -152,6 +186,7 @@ register(({ analytics, browser, settings }) => {
 
         const payload = {
           schemaVersion: 1,
+          pixelVersion: PIXEL_VERSION,
           vid,
           pixelClientId: event.clientId || null,
           eventId: event.id || null,
@@ -168,7 +203,10 @@ register(({ analytics, browser, settings }) => {
 
         await browser.sendBeacon(endpoint, JSON.stringify(payload));
       } catch (e) {
-        // 探测阶段：任何异常都不阻断页面，静默丢弃
+        // 探测阶段：事件处理异常上报到探测页，不阻断页面
+        reportDebug("_pixel_error", {
+          data: { source: eventName, error: String((e && e.message) || e) },
+        });
       }
     });
   }
