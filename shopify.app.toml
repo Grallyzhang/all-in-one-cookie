@@ -2,12 +2,12 @@
 
 client_id = "5e875cb4e3b0e38146b3617909d76705"
 name = "Cookie"
-application_url = "https://example.com"
+application_url = "https://allinonecookie.zeabur.app/"
 embedded = true
 
 [access_scopes]
 # Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
-scopes = "write_products,write_metaobjects,write_metaobject_definitions"
+scopes = "write_products,write_metaobjects,write_metaobject_definitions,read_orders"
 
 [product.metafields.app.demo_info]
 type = "single_line_text_field"
@@ -44,8 +44,12 @@ api_version = "2026-10"
   uri = "/webhooks/app/scopes_update"
   topics = [ "app/scopes_update" ]
 
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/orders_paid"
+  topics = [ "orders/paid" ]
+
 [auth]
-redirect_urls = [ "https://example.com/api/auth" ]
+redirect_urls = [ "https://allinonecookie.zeabur.app/api/auth" ]
 
 [build]
 automatically_update_urls_on_dev = true
