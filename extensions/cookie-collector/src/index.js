@@ -9,7 +9,9 @@ const VID_MAX_AGE = 60 * 60 * 24 * 400; // 400 天（浏览器 cookie 最大寿�
 const DEFAULT_ENDPOINT = "https://allinonecookie.zeabur.app/api/collect";
 
 // 每次发布递增：探测页 _pixel_loaded 心跳可据此确认店铺端运行的版本
-const PIXEL_VERSION = "2026-08-27.1";
+const PIXEL_VERSION = "2026-08-28.1";
+
+const LOG_TAG = "[cookie-collector]";
 
 // 需要冗余读取的第三方身份标识
 const ID_COOKIES = ["_shopify_y", "_shopify_s", "_fbp", "_fbc", "_ga"];
@@ -84,6 +86,13 @@ function getTimezone() {
 register(({ analytics, browser, settings, init }) => {
   const endpoint = (settings && settings.endpoint) || DEFAULT_ENDPOINT;
 
+  // 沙箱能力探测：诊断信息直接打在浏览器 Console（来源 web-pixel-sandbox）
+  console.log(LOG_TAG, "loaded", PIXEL_VERSION, {
+    endpoint,
+    hasSendBeacon: !!(browser && typeof browser.sendBeacon === "function"),
+    hasFetch: typeof fetch === "function",
+  });
+
   function currentHost() {
     try {
       return init?.context?.window?.location?.hostname || null;
@@ -92,11 +101,43 @@ register(({ analytics, browser, settings, init }) => {
     }
   }
 
+  // 统一上报通道：browser.sendBeacon 优先，全局 fetch 兜底；全程 console 可观测
+  async function sendPayload(body) {
+    try {
+      if (browser && typeof browser.sendBeacon === "function") {
+        const ok = await browser.sendBeacon(endpoint, body);
+        if (ok) {
+          console.log(LOG_TAG, "beacon ok");
+          return true;
+        }
+        console.warn(LOG_TAG, "beacon returned false, fallback to fetch");
+      } else {
+        console.warn(LOG_TAG, "browser.sendBeacon unavailable");
+      }
+    } catch (e) {
+      console.warn(LOG_TAG, "beacon error", String(e));
+    }
+    try {
+      if (typeof fetch === "function") {
+        await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain" },
+          body,
+        });
+        console.log(LOG_TAG, "fetch ok");
+        return true;
+      }
+      console.error(LOG_TAG, "no fetch in sandbox");
+    } catch (e) {
+      console.error(LOG_TAG, "fetch error", String(e));
+    }
+    return false;
+  }
+
   // 调试专用上报：心跳/错误直接进探测页，无需 F12 与服务器日志
   function reportDebug(eventName, extra) {
     try {
-      browser.sendBeacon(
-        endpoint,
+      sendPayload(
         JSON.stringify({
           schemaVersion: 1,
           pixelVersion: PIXEL_VERSION,
@@ -106,7 +147,7 @@ register(({ analytics, browser, settings, init }) => {
           page: { url: init?.context?.window?.location?.href || null },
           ...(extra || {}),
         }),
-      );
+      ).catch((e) => console.error(LOG_TAG, "reportDebug failed", String(e)));
     } catch (e) {
       // 调试上报失败只能静默
     }
@@ -201,7 +242,7 @@ register(({ analytics, browser, settings, init }) => {
           data: event.data ?? null,
         };
 
-        await browser.sendBeacon(endpoint, JSON.stringify(payload));
+        await sendPayload(JSON.stringify(payload));
       } catch (e) {
         // 探测阶段：事件处理异常上报到探测页，不阻断页面
         reportDebug("_pixel_error", {
