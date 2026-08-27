@@ -1,5 +1,6 @@
 import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
-import { useLoaderData, useRouteError } from "react-router";
+import { useState } from "react";
+import { useLoaderData, useRouteError, useRevalidator } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 
 import { authenticate } from "../shopify.server";
@@ -82,6 +83,33 @@ function shortId(id: string | null) {
 export default function ProbePage() {
   const { shop, totalEvents, events, visitors, eventNameCounts } =
     useLoaderData<typeof loader>();
+  const revalidator = useRevalidator();
+  const [testState, setTestState] = useState<"idle" | "sending" | "done">(
+    "idle",
+  );
+
+  // 服务器自测：直接写一条 _server_test，验证 接收→入库→展示 链路
+  async function sendTestEvent() {
+    setTestState("sending");
+    try {
+      await fetch("/api/collect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          schemaVersion: 1,
+          pixelVersion: "probe-button",
+          eventName: "_server_test",
+          eventTimestamp: new Date().toISOString(),
+          shop,
+          page: { url: `https://${shop}/probe-button-test` },
+        }),
+      });
+    } finally {
+      setTestState("done");
+      revalidator.revalidate();
+      setTimeout(() => setTestState("idle"), 3000);
+    }
+  }
 
   return (
     <s-page heading="Cookie 数据探测">
@@ -96,6 +124,13 @@ export default function ProbePage() {
             ? " 暂无数据"
             : eventNameCounts.map((g) => `${g.name} × ${g.count}`).join("，")}
         </s-paragraph>
+        <button onClick={sendTestEvent} disabled={testState === "sending"}>
+          {testState === "sending"
+            ? "发送中…"
+            : testState === "done"
+              ? "已发送，列表已刷新"
+              : "发送测试事件 (_server_test)"}
+        </button>
       </s-section>
 
       <s-section heading="Visitor 轨迹（按 _ac_vid 聚合）">
