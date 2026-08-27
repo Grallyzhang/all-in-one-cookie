@@ -116,7 +116,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
   const resp = await admin.graphql(
     `#graphql
-      mutation WebPixelCreate($settings: JSONString!) {
+      mutation WebPixelCreate($settings: JSON!) {
         webPixelCreate(webPixel: { settings: $settings }) {
           userErrors {
             field
@@ -131,7 +131,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     {
       variables: {
         // settings 字段名需与 shopify.extension.toml 中 fields.endpoint 一致
-        settings: JSON.stringify({ endpoint: COLLECT_ENDPOINT }),
+        settings: { endpoint: COLLECT_ENDPOINT },
       },
     },
   );
