@@ -43,10 +43,22 @@ model RawEvent {
   pageUrl     String?
   referrer    String?
   userAgent   String?
+  ip          String?
+  country     String?
   payload     String // JSON 字符串：完整探测负载
   occurredAt  DateTime?
   receivedAt  DateTime @default(now())
 
   @@index([shop, receivedAt])
   @@index([vid, receivedAt])
+}
+
+// 开放 API 凭证：只存 secret 的 SHA-256 哈希，明文永不落库（生成时仅展示一次）
+model ApiCredential {
+  id            String    @id @default(cuid())
+  clientId      String    @unique
+  secretHash    String
+  secretPreview String // 形如 acs_abcd********wxyz，仅用于界面识别
+  createdAt     DateTime  @default(now())
+  lastUsedAt    DateTime?
 }

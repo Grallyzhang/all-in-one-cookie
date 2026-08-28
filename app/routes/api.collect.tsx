@@ -9,6 +9,19 @@ function probe(step: string, data: Record<string, unknown>) {
   );
 }
 
+// 从边缘/反代请求头提取访客 IP 与地域（pixel 沙箱拿不到，只能服务端补）
+function extractGeo(request: Request) {
+  const h = request.headers;
+  const fwd = h.get("x-forwarded-for");
+  const ip = fwd ? fwd.split(",")[0].trim() : h.get("x-real-ip");
+  const country =
+    h.get("cf-ipcountry") ||
+    h.get("x-zeabur-ip-country") ||
+    h.get("cloudfront-viewer-country") ||
+    h.get("x-country-code");
+  return { ip, country };
+}
+
 // 公开采集端点：来自店铺域的 beacon，需要宽松 CORS
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -49,10 +62,13 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   }
 
   const page = (body.page ?? {}) as Record<string, unknown>;
+  const geo = extractGeo(request);
 
   try {
     await prisma.rawEvent.create({
       data: {
+        ip: geo.ip,
+        country: geo.country,
         shop: typeof body.shop === "string" ? body.shop : null,
         vid: typeof body.vid === "string" ? body.vid : null,
         pixelClientId:

@@ -3,13 +3,14 @@ import { register } from "@shopify/web-pixels-extension";
 // ---- 常量 ----
 
 const VID_COOKIE = "_ac_vid"; // 我们自种的 visitor ID
+const ATTR_COOKIE = "_ac_attr"; // 落地页来源信号持久化（first/last touch）
 const VID_MAX_AGE = 60 * 60 * 24 * 400; // 400 天（浏览器 cookie 最大寿命上限）
 
 // 新版 admin 不向商户暴露 app pixel settings 表单，endpoint 内置；settings.endpoint 仅作覆盖兜底
 const DEFAULT_ENDPOINT = "https://allinonecookie.zeabur.app/api/collect";
 
 // 每次发布递增：探测页 _pixel_loaded 心跳可据此确认店铺端运行的版本
-const PIXEL_VERSION = "2026-08-28.2";
+const PIXEL_VERSION = "2026-08-28.6";
 
 const LOG_TAG = "[cookie-collector]";
 
@@ -84,7 +85,9 @@ function getTimezone() {
 // ---- 主注册 ----
 
 register(({ analytics, browser, settings, init }) => {
-  const endpoint = (settings && settings.endpoint) || DEFAULT_ENDPOINT;
+  // 沙箱强制 HTTPS（InsecureUrlError），settings 里若存了 http 地址在此兜底升级
+  const rawEndpoint = (settings && settings.endpoint) || DEFAULT_ENDPOINT;
+  const endpoint = rawEndpoint.replace(/^http:\/\//i, "https://");
 
   // 沙箱能力探测：诊断信息直接打在浏览器 Console（来源 web-pixel-sandbox）
   console.log(LOG_TAG, "loaded", PIXEL_VERSION, {
@@ -172,6 +175,41 @@ register(({ analytics, browser, settings, init }) => {
     return vid;
   }
 
+  // 来源信号持久化：URL 参数只在落地页出现一次，存进 cookie 后每个事件都带上
+  // first = 首次带参落地（只写一次，不覆盖）；last = 最近一次带参落地（每次覆盖）
+  async function resolveAttribution(current, pageUrl) {
+    const hasNew =
+      Object.keys(current.utm).length > 0 ||
+      Object.keys(current.clickIds).length > 0;
+
+    let stored = null;
+    try {
+      const raw = await browser.cookie.get(ATTR_COOKIE);
+      if (raw) stored = JSON.parse(decodeURIComponent(raw));
+    } catch (e) {
+      // 读失败按无存储处理
+    }
+
+    const now = new Date().toISOString();
+    const landing = hasNew ? { ...current, landingUrl: pageUrl, at: now } : null;
+    const next = {
+      first: (stored && stored.first) || landing,
+      last: landing || (stored && stored.last) || null,
+    };
+
+    // 有新参数 或 首次写入时才更新 cookie，避免每个事件都写
+    if (landing || (!stored && (next.first || next.last))) {
+      try {
+        await browser.cookie.set(
+          `${ATTR_COOKIE}=${encodeURIComponent(JSON.stringify(next))}; Path=/; Max-Age=${VID_MAX_AGE}; SameSite=Lax`,
+        );
+      } catch (e) {
+        // 写失败不阻断事件上报
+      }
+    }
+    return { current, first: next.first, last: next.last };
+  }
+
   async function readIdentityCookies() {
     const cookies = {};
     for (const name of ID_COOKIES) {
@@ -220,6 +258,10 @@ register(({ analytics, browser, settings, init }) => {
         const vid = await ensureVid();
         const identityCookies = await readIdentityCookies();
         const snapshot = buildContextSnapshot(event);
+        const attribution = await resolveAttribution(
+          parseAttribution(snapshot.page.url || ""),
+          snapshot.page.url || null,
+        );
 
         const payload = {
           schemaVersion: 1,
@@ -232,7 +274,7 @@ register(({ analytics, browser, settings, init }) => {
           seq: event.seq ?? null,
           shop: snapshot.page.host || null,
           ...snapshot,
-          attribution: parseAttribution(snapshot.page.url || ""),
+          attribution,
           identityCookies,
           // 标准事件原始负载（cart token / checkout token / 商品 / 订单信息都在里面）
           data: event.data ?? null,

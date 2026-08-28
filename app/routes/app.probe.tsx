@@ -3,7 +3,7 @@ import type {
   HeadersFunction,
   LoaderFunctionArgs,
 } from "react-router";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import {
   useFetcher,
   useLoaderData,
@@ -15,8 +15,7 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
 
-const DEFAULT_PIXEL_ENDPOINT =
-  "https://allinonecookie.zeabur.app/api/collect";
+const DEFAULT_PIXEL_ENDPOINT = "https://allinonecookie.zeabur.app/api/collect";
 
 // 查询当前店铺的 WebPixel 记录（app pixel 是否已"连接"到本店）
 async function queryPixelStatus(admin: { graphql: Function }) {
@@ -123,8 +122,10 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   const intent = formData.get("intent");
 
   // 以当前访问域名推导收集端点：dev tunnel 打开即 tunnel 地址，生产打开即正式地址
-  const origin = new URL(request.url).origin;
-  const endpoint = `${origin}/api/collect`;
+  // 强制 https：Web Pixel 沙箱拒绝 http 端点（InsecureUrlError），即使页面是 http 打开也升级为 https
+  const pageUrl = new URL(request.url);
+  pageUrl.protocol = "https:";
+  const endpoint = `${pageUrl.origin}/api/collect`;
 
   if (intent === "setEndpoint") {
     const id = String(formData.get("id") ?? "");
@@ -198,6 +199,8 @@ export default function ProbePage() {
   const [testState, setTestState] = useState<"idle" | "sending" | "done">(
     "idle",
   );
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const refreshing = revalidator.state !== "idle";
 
   const activateResult = activateFetcher.data;
   const activating = activateFetcher.state !== "idle";
@@ -244,6 +247,9 @@ export default function ProbePage() {
             : testState === "done"
               ? "已发送，列表已刷新"
               : "发送测试事件 (_server_test)"}
+        </button>{" "}
+        <button onClick={() => revalidator.revalidate()} disabled={refreshing}>
+          {refreshing ? "刷新中…" : "刷新数据"}
         </button>
       </s-section>
 
@@ -346,55 +352,75 @@ export default function ProbePage() {
               <th style={thStyle}>事件</th>
               <th style={thStyle}>shop</th>
               <th style={thStyle}>vid</th>
+              <th style={thStyle}>IP / 地域</th>
               <th style={thStyle}>页面</th>
               <th style={thStyle}>详情</th>
             </tr>
           </thead>
           <tbody>
             {events.map((e) => (
-              <tr key={e.id} style={{ borderBottom: "1px solid #eee" }}>
-                <td style={tdStyle}>
-                  {new Date(e.receivedAt).toLocaleString()}
-                </td>
-                <td style={tdStyle}>{e.eventName}</td>
-                <td style={tdStyle}>{e.shop ?? "-"}</td>
-                <td style={{ ...tdStyle, ...mono }} title={e.vid ?? ""}>
-                  {shortId(e.vid)}
-                </td>
-                <td
-                  style={{
-                    ...tdStyle,
-                    maxWidth: "280px",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
-                  }}
-                  title={e.pageUrl ?? ""}
-                >
-                  {e.pageUrl ?? "-"}
-                </td>
-                <td style={tdStyle}>
-                  <details>
-                    <summary style={{ cursor: "pointer" }}>payload</summary>
-                    <pre
-                      style={{
-                        ...mono,
-                        maxWidth: "720px",
-                        maxHeight: "400px",
-                        overflow: "auto",
-                        background: "#f6f6f7",
-                        padding: "8px",
-                      }}
+              <Fragment key={e.id}>
+                <tr style={{ borderBottom: "1px solid #eee" }}>
+                  <td style={tdStyle}>
+                    {new Date(e.receivedAt).toLocaleString()}
+                  </td>
+                  <td style={tdStyle}>{e.eventName}</td>
+                  <td style={tdStyle}>{e.shop ?? "-"}</td>
+                  <td style={{ ...tdStyle, ...mono }} title={e.vid ?? ""}>
+                    {shortId(e.vid)}
+                  </td>
+                  <td style={tdStyle}>
+                    {e.ip ?? "-"}
+                    {e.country ? ` (${e.country})` : ""}
+                  </td>
+                  <td
+                    style={{
+                      ...tdStyle,
+                      maxWidth: "280px",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                    title={e.pageUrl ?? ""}
+                  >
+                    {e.pageUrl ?? "-"}
+                  </td>
+                  <td style={tdStyle}>
+                    <button
+                      style={{ cursor: "pointer" }}
+                      onClick={() =>
+                        setExpandedId(expandedId === e.id ? null : e.id)
+                      }
                     >
-                      {JSON.stringify(JSON.parse(e.payload), null, 2)}
-                    </pre>
-                  </details>
-                </td>
-              </tr>
+                      {expandedId === e.id ? "收起" : "payload"}
+                    </button>
+                  </td>
+                </tr>
+                {expandedId === e.id && (
+                  <tr style={{ borderBottom: "1px solid #eee" }}>
+                    <td colSpan={7} style={{ padding: "0 10px 10px" }}>
+                      <pre
+                        style={{
+                          ...mono,
+                          width: "100%",
+                          boxSizing: "border-box",
+                          maxHeight: "480px",
+                          overflow: "auto",
+                          background: "#f6f6f7",
+                          padding: "8px",
+                          margin: 0,
+                        }}
+                      >
+                        {JSON.stringify(JSON.parse(e.payload), null, 2)}
+                      </pre>
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
             ))}
             {events.length === 0 && (
               <tr>
-                <td style={tdStyle} colSpan={6}>
+                <td style={tdStyle} colSpan={7}>
                   暂无事件。请先在店铺前台触发浏览/加购/结账动作。
                 </td>
               </tr>
