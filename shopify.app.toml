@@ -2,7 +2,7 @@
 
 client_id = "5e875cb4e3b0e38146b3617909d76705"
 name = "Cookie"
-application_url = "https://allinonecookie.zeabur.app/"
+application_url = "https://cookie.mooncool.com/"
 embedded = true
 
 [access_scopes]
@@ -49,7 +49,7 @@ api_version = "2026-10"
   topics = [ "orders/paid" ]
 
 [auth]
-redirect_urls = [ "https://allinonecookie.zeabur.app/api/auth" ]
+redirect_urls = [ "https://cookie.mooncool.com/api/auth" ]
 
 [build]
 automatically_update_urls_on_dev = true

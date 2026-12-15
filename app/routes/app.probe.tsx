@@ -15,7 +15,7 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
 
-const DEFAULT_PIXEL_ENDPOINT = "https://allinonecookie.zeabur.app/api/collect";
+const DEFAULT_PIXEL_ENDPOINT = "https://cookie.mooncool.com/api/collect";
 
 // 查询当前店铺的 WebPixel 记录（app pixel 是否已"连接"到本店）
 async function queryPixelStatus(admin: { graphql: Function }) {

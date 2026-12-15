@@ -7,7 +7,7 @@ const ATTR_COOKIE = "_ac_attr"; // 落地页来源信号持久化（first/last t
 const VID_MAX_AGE = 60 * 60 * 24 * 400; // 400 天（浏览器 cookie 最大寿命上限）
 
 // 新版 admin 不向商户暴露 app pixel settings 表单，endpoint 内置；settings.endpoint 仅作覆盖兜底
-const DEFAULT_ENDPOINT = "https://allinonecookie.zeabur.app/api/collect";
+const DEFAULT_ENDPOINT = "https://cookie.mooncool.com/api/collect";
 
 // 每次发布递增：探测页 _pixel_loaded 心跳可据此确认店铺端运行的版本
 const PIXEL_VERSION = "2026-08-28.6";
